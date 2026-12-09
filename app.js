@@ -59,6 +59,7 @@ let state = {
   eliminatedOuter: [], // ตัดออกถาวร (จนกว่าจะกดกู้คืน)
   benchedOuter: [],    // พักชั่วคราว (หลบเฉพาะการหมุนรอบถัดไปรอบเดียว)
   cardTitle: '',
+  presetKey: '',       // ชุดข้อมูลสำเร็จรูปที่เลือกอยู่ (ว่าง = แก้เองแล้ว)
   spinCounter: 0,
   history: []
 };
@@ -182,6 +183,8 @@ function loadState() {
   document.getElementById('manualBrakeCheck').checked = state.manualBrake !== false;
   document.getElementById('durationSlider').value = state.durationLevel;
   document.getElementById('cardTitleInput').value = state.cardTitle;
+  if (!PRESETS[state.presetKey]) state.presetKey = '';
+  document.getElementById('presetSelect').value = state.presetKey;
   updateSoundUI();
 }
 
@@ -285,7 +288,12 @@ function parseAllEntries() {
   updateLivePointerText();
 }
 
-function handleTextareaInput(target) {
+function handleTextareaInput(target, userEdit = false) {
+  // ผู้ใช้พิมพ์/นำเข้าเอง → ไม่ใช่ชุดสำเร็จรูปล้วนๆ แล้ว คืนค่า dropdown
+  if (userEdit && state.presetKey) {
+    state.presetKey = '';
+    document.getElementById('presetSelect').value = '';
+  }
   if (target === 'outer') {
     state.outerText = document.getElementById('outerTextarea').value;
   } else {
@@ -373,8 +381,9 @@ function applyPreset(key) {
   state.innerText = PRESETS[key].inner.join('\n');
   document.getElementById('outerTextarea').value = state.outerText;
   document.getElementById('innerTextarea').value = state.innerText;
+  state.presetKey = key;
   const sel = document.getElementById('presetSelect');
-  sel.value = '';
+  sel.value = key; // แสดงชุดที่เลือกไว้ใน dropdown
   sel.blur(); // ไม่ให้ select ดักปุ่ม Spacebar
   saveState();
   parseAllEntries();
@@ -439,7 +448,7 @@ function handleImportFile(input) {
     const el = document.getElementById(importTarget === 'outer' ? 'outerTextarea' : 'innerTextarea');
     const existing = el.value.trim();
     el.value = existing ? existing + '\n' + lines.join('\n') : lines.join('\n');
-    handleTextareaInput(importTarget);
+    handleTextareaInput(importTarget, true);
     showToast(`นำเข้า ${lines.length} รายการแล้ว` + (truncated ? ` (จำกัดสูงสุด ${MAX_IMPORT_LINES} บรรทัด)` : ''));
   };
   reader.onerror = () => showToast('อ่านไฟล์ไม่สำเร็จ', true);
@@ -580,6 +589,8 @@ function applyShareHash() {
     if (PALETTES[data.t]) state.theme = data.t;
     state.eliminatedOuter = [];
     state.benchedOuter = [];
+    state.presetKey = '';
+    document.getElementById('presetSelect').value = '';
     document.getElementById('outerTextarea').value = state.outerText;
     document.getElementById('innerTextarea').value = state.innerText;
     saveState();

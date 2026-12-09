@@ -4,11 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="SPINFORGE เว็บหมุนวงล้อสุ่มรายชื่อและรางวัล รองรับถ่วงน้ำหนัก โหมด Battle Royale โหมดวงล้อซ้อน 2 ชั้น และปั่นประสาท">
+  <meta name="google-site-verification" content="iF2d41Q80KwcacCW8CEYxNR_851TB1XV1BTlOqfDdFU" />
   <title>SPINFORGE — วงล้อสุ่มอัจฉริยะ</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="theme-color" content="#070b14">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-theme="neon" class="min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
@@ -227,7 +232,7 @@
         <div id="bulkEditor-outer">
           <textarea id="outerTextarea" rows="9"
                     placeholder="พิมพ์รายชื่อ 1 บรรทัดต่อ 1 ช่อง&#10;ตัวอย่าง:&#10;ต้นหอม : 2&#10;ข้าวปุ้น&#10;พี่บิ๊ก : 3"
-                    oninput="handleTextareaInput('outer')"
+                    oninput="handleTextareaInput('outer', true)"
                     class="w-full rounded-2xl p-3.5 text-sm bg-black/35 border border-white/15 focus:outline-none focus:border-sky-400 leading-relaxed resize-y"></textarea>
         </div>
 
@@ -264,7 +269,7 @@
         <div id="bulkEditor-inner">
           <textarea id="innerTextarea" rows="9"
                     placeholder="ใส่รางวัล หรือ บทลงโทษ สำหรับวงล้อชั้นใน..."
-                    oninput="handleTextareaInput('inner')"
+                    oninput="handleTextareaInput('inner', true)"
                     class="w-full rounded-2xl p-3.5 text-sm bg-black/35 border border-white/15 focus:outline-none focus:border-amber-400 leading-relaxed resize-y"></textarea>
         </div>
 

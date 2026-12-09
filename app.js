@@ -205,7 +205,8 @@ window.onload = function () {
 function setupPresetSelect() {
   const sel = document.getElementById('presetSelect');
   sel.addEventListener('focus', () => { sel.selectedIndex = -1; });
-  sel.addEventListener('blur', () => { sel.value = state.presetKey || ''; });
+  // คืนค่าเดิมเฉพาะตอนปิดรายการโดยไม่ได้เลือกอะไรเลย (ถ้าเลือก "ชุดข้อมูลสำเร็จรูป..." ก็คงค่านั้นไว้)
+  sel.addEventListener('blur', () => { if (sel.selectedIndex === -1) sel.value = state.presetKey || ''; });
 }
 
 function isModalOpen() {
@@ -445,7 +446,14 @@ function sortEntries(target) {
 }
 
 function applyPreset(key) {
-  if (!key || !PRESETS[key]) return;
+  if (!key) {
+    // เลือกกลับเป็นช่องหัวข้อ: คงข้อมูลเดิม แค่ล้างป้ายชุดที่เลือก
+    state.presetKey = '';
+    document.getElementById('presetSelect').blur();
+    saveState();
+    return;
+  }
+  if (!PRESETS[key]) return;
   state.eliminatedOuter = [];
   state.benchedOuter = [];
   state.outerText = PRESETS[key].outer.join('\n');

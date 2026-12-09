@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="SPINFORGE เว็บหมุนวงล้อสุ่มรายชื่อและรางวัล รองรับถ่วงน้ำหนัก โหมด Battle Royale โหมดวงล้อซ้อน 2 ชั้น และปั่นประสาท">
   <meta name="google-site-verification" content="iF2d41Q80KwcacCW8CEYxNR_851TB1XV1BTlOqfDdFU" />
   <title>SPINFORGE — วงล้อสุ่มอัจฉริยะ</title>
@@ -200,12 +200,33 @@
           <!-- Presets Dropdown -->
           <select id="presetSelect" onchange="applyPreset(this.value)"
                   class="glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none cursor-pointer">
-            <option value="">✨ ชุดข้อมูลสำเร็จรูป...</option>
-            <option value="lunch">🍜 เที่ยงนี้กินอะไรดี?</option>
-            <option value="party">🍻 เกมวงเหล้า / ปาร์ตี้</option>
-            <option value="giveaway">🎁 แจกของรางวัลไลฟ์สด (ถ่วงน้ำหนัก)</option>
-            <option value="team">👥 สุ่มแบ่งทีม / คนพรีเซนต์</option>
+            <option value="">✍️ ใส่ข้อมูลเอง</option>
+            <optgroup label="✨ ชุดข้อมูลสำเร็จรูป">
+              <option value="lunch">🍜 เที่ยงนี้กินอะไรดี?</option>
+              <option value="party">🍻 เกมวงเหล้า / ปาร์ตี้</option>
+              <option value="giveaway">🎁 แจกของรางวัลไลฟ์สด (ถ่วงน้ำหนัก)</option>
+              <option value="team">👥 สุ่มแบ่งทีม / คนพรีเซนต์</option>
+            </optgroup>
           </select>
+        </div>
+
+        <!-- คำแนะนำ "ใส่ข้อมูลเอง" (แสดงเมื่อเลือก ✍️ ใส่ข้อมูลเอง) -->
+        <div id="customHint" class="hidden p-3 rounded-xl text-xs bg-sky-500/10 border border-sky-400/30 flex flex-col gap-2">
+          <div class="flex items-start justify-between gap-2">
+            <b>✍️ ใส่ข้อมูลเอง — 1 บรรทัด = 1 ช่องบนวงล้อ</b>
+            <button onclick="closeCustomHint()" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 shrink-0" title="ปิดคำแนะนำ">✕</button>
+          </div>
+          <pre class="font-mono-code text-[11px] leading-relaxed bg-black/30 rounded-lg p-2 overflow-x-auto whitespace-pre-wrap">ข้าวมันไก่
+ก๋วยเตี๋ยวเรือ
+ส้มตำ : 3
+ชาบู : 2</pre>
+          <div class="opacity-75 leading-relaxed">
+            พิมพ์ชื่อทีละบรรทัด • ใส่ <b>: ตัวเลข</b> ท้ายชื่อเพื่อถ่วงน้ำหนัก (ตัวอย่าง "ส้มตำ : 3" มีโอกาสออกเป็น 3 เท่าของช่องที่ไม่ใส่เลข) • หรือกด 📥 นำเข้าไฟล์ .txt / .csv
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="fillCustomExample()" class="px-2.5 py-1.5 rounded-lg bg-sky-500/25 border border-sky-400/40 font-semibold hover:bg-sky-500/35 transition">📝 ใส่ตัวอย่างลงช่อง</button>
+            <button onclick="clearCustomLists()" class="px-2.5 py-1.5 rounded-lg glass-card hover:opacity-85 transition">🧹 ล้างช่องแล้วพิมพ์เอง</button>
+          </div>
         </div>
 
         <!-- Import / Export / Share -->
@@ -246,9 +267,9 @@
 
       <!-- TAB 2: Inner Wheel Entries (For Dual Mode) -->
       <div id="panel-inner" class="hidden flex-col gap-3">
-        <div class="p-3 rounded-xl text-xs bg-amber-500/15 border border-amber-500/30 text-amber-200 flex items-center justify-between gap-2">
-          <span>วงล้อชั้นในจะหมุนสวนทางกับวงล้อหลักเมื่อเปิด <b>โหมดวงล้อซ้อน 2 ชั้น</b></span>
-          <button onclick="setWheelLayerMode('dual')" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">
+        <div id="dualBanner" class="p-3 rounded-xl text-xs bg-amber-500/15 border border-amber-500/30 text-amber-200 flex items-center justify-between gap-2">
+          <span id="dualBannerText">วงล้อชั้นในจะหมุนสวนทางกับวงล้อหลักเมื่อเปิด <b>โหมดวงล้อซ้อน 2 ชั้น</b></span>
+          <button id="dualBannerBtn" onclick="setWheelLayerMode('dual')" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">
             เปิดโหมดซ้อน
           </button>
         </div>

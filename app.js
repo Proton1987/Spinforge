@@ -366,6 +366,7 @@ function handleTextareaInput(target, userEdit = false) {
     state.presetKey = '';
     document.getElementById('presetSelect').value = '';
   }
+  if (userEdit) showCustomHint(false);
   if (target === 'outer') {
     state.outerText = document.getElementById('outerTextarea').value;
   } else {
@@ -445,15 +446,58 @@ function sortEntries(target) {
   showToast('เรียงลำดับ ก-ฮ เรียบร้อยแล้ว');
 }
 
+const CUSTOM_EXAMPLE = {
+  outer: ['ข้าวมันไก่', 'ก๋วยเตี๋ยวเรือ', 'ส้มตำ : 3', 'ชาบู : 2', 'ข้าวผัดกะเพรา'],
+  inner: ['รางวัลใหญ่ : 1', 'ลองใหม่อีกครั้ง : 2', 'ของรางวัลเล็ก']
+};
+
+function showCustomHint(show) {
+  document.getElementById('customHint').classList.toggle('hidden', !show);
+}
+
+function closeCustomHint() {
+  showCustomHint(false);
+}
+
+function fillCustomExample() {
+  const hasData = state.outerText.trim() || state.innerText.trim();
+  if (hasData && !confirm('แทนที่รายการปัจจุบันด้วยตัวอย่าง?')) return;
+  state.eliminatedOuter = [];
+  state.benchedOuter = [];
+  state.outerText = CUSTOM_EXAMPLE.outer.join('\n');
+  state.innerText = CUSTOM_EXAMPLE.inner.join('\n');
+  document.getElementById('outerTextarea').value = state.outerText;
+  document.getElementById('innerTextarea').value = state.innerText;
+  saveState();
+  parseAllEntries();
+  showToast('ใส่ตัวอย่างให้แล้ว แก้ไขเป็นของคุณได้เลย');
+}
+
+function clearCustomLists() {
+  const hasData = state.outerText.trim() || state.innerText.trim();
+  if (hasData && !confirm('ล้างรายการทั้งวงล้อหลักและวงล้อชั้นในเพื่อเริ่มพิมพ์เอง?')) return;
+  state.eliminatedOuter = [];
+  state.benchedOuter = [];
+  state.outerText = '';
+  state.innerText = '';
+  document.getElementById('outerTextarea').value = '';
+  document.getElementById('innerTextarea').value = '';
+  saveState();
+  parseAllEntries();
+  document.getElementById('outerTextarea').focus();
+}
+
 function applyPreset(key) {
   if (!key) {
-    // เลือกกลับเป็นช่องหัวข้อ: คงข้อมูลเดิม แค่ล้างป้ายชุดที่เลือก
+    // เลือก "ใส่ข้อมูลเอง": คงข้อมูลเดิมไว้ แล้วแสดงคำแนะนำพร้อมตัวอย่าง
     state.presetKey = '';
     document.getElementById('presetSelect').blur();
     saveState();
+    showCustomHint(true);
     return;
   }
   if (!PRESETS[key]) return;
+  showCustomHint(false);
   state.eliminatedOuter = [];
   state.benchedOuter = [];
   state.outerText = PRESETS[key].outer.join('\n');
@@ -749,6 +793,8 @@ function setWheelLayerMode(mode) {
   updateLivePointerText();
   if (mode === 'dual') {
     showToast('เปิดโหมดวงล้อซ้อน 2 ชั้น! วงนอกและวงในจะหมุนสวนทางกัน');
+  } else {
+    showToast('ปิดโหมดวงล้อซ้อนแล้ว');
   }
 }
 
@@ -784,6 +830,20 @@ function updateModeButtonsUI() {
       btn.style.borderColor = 'var(--border-color)';
     }
   });
+
+  const dualBtn = document.getElementById('dualBannerBtn');
+  const dualText = document.getElementById('dualBannerText');
+  if (state.layerMode === 'dual') {
+    dualText.innerHTML = '<b>โหมดวงล้อซ้อน 2 ชั้น เปิดอยู่</b> — วงล้อชั้นในหมุนสวนทางกับวงล้อหลัก';
+    dualBtn.textContent = 'ปิดโหมดซ้อน';
+    dualBtn.setAttribute('onclick', "setWheelLayerMode('single')");
+    dualBtn.className = 'px-2.5 py-1 rounded-lg bg-rose-500 text-white font-bold shrink-0';
+  } else {
+    dualText.innerHTML = 'วงล้อชั้นในจะหมุนสวนทางกับวงล้อหลักเมื่อเปิด <b>โหมดวงล้อซ้อน 2 ชั้น</b>';
+    dualBtn.textContent = 'เปิดโหมดซ้อน';
+    dualBtn.setAttribute('onclick', "setWheelLayerMode('dual')");
+    dualBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0';
+  }
 
   const badge = document.getElementById('statusBadge');
   const text = document.getElementById('statusText');

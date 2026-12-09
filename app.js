@@ -45,6 +45,60 @@ const BRAKE_MIN_SPEED = 8;                  // ต่ำกว่านี้เ
 const BRAKE_TIME = 1.5;                     // เวลาเบรกโดยประมาณ (วินาที)
 const MAX_IMPORT_LINES = 500;
 
+// ลูกเล่นโหมด Chaos: แต่ละรอบสุ่มจำนวน ชนิด และจังหวะใหม่ (ซ้ำชนิดเดิมได้ / บางรอบอาจเหมือนรอบก่อนโดยบังเอิญ)
+// plan(c) คืนค่า { outer, inner } = { dir, speed(rad/s) } ถ้าไม่ใส่ฝั่งไหน = ปล่อยฝั่งนั้นหมุนต่อตามเดิม
+const CHAOS_EVENTS = {
+  fakeout: {
+    w: 3, text: '⚡ FAKE-OUT! เกือบหยุดแล้วไหลต่อ!', sound: 'down',
+    plan: c => ({
+      outer: { dir: c.oDir, speed: Math.max(c.oSpeed, (0.19 + Math.random() * 0.12) * 60) },
+      inner: { dir: c.iDir, speed: 13.2 }
+    })
+  },
+  overdrive: {
+    w: 3, text: '🔥 OVERDRIVE! เร่งสปีดทวีคูณ!', sound: 'up',
+    plan: c => ({
+      outer: { dir: c.oDir, speed: c.oSpeed + 19.2 },
+      inner: { dir: c.iDir, speed: c.iSpeed + 18 }
+    })
+  },
+  reverse: {
+    w: 2, text: '🔄 REVERSE! ย้อนทิศทาง!', sound: 'warble', flash: true,
+    plan: c => ({
+      outer: { dir: -c.oDir, speed: Math.max(c.oSpeed, 8) + Math.random() * 10 },
+      inner: { dir: -c.iDir, speed: Math.max(c.iSpeed, 8) + Math.random() * 8 }
+    })
+  },
+  jolt: {
+    w: 3, text: '💥 JOLT! โดนกระแทกกลางทาง!', sound: 'up',
+    plan: c => ({
+      outer: { dir: c.oDir, speed: c.oSpeed + 6 + Math.random() * 10 },
+      inner: { dir: c.iDir, speed: c.iSpeed + 5 + Math.random() * 8 }
+    })
+  },
+  whiplash: {
+    w: 1.5, text: '🌀 WHIPLASH! ย้อนทิศ + เร่งสุดแรง!', sound: 'warble', flash: true,
+    plan: c => ({
+      outer: { dir: -c.oDir, speed: c.oSpeed + 16 + Math.random() * 10 },
+      inner: { dir: -c.iDir, speed: c.iSpeed + 14 + Math.random() * 8 }
+    })
+  },
+  crawl: {
+    // ลดสปีดลงมากจนบางทีหยุดจริง / บางทีไหลต่อ — ลุ้นว่าจะมีลูกเล่นตามมาไหม
+    w: 2, text: '🐌 CRAWL! คลานช้าๆ ให้ลุ้น...', sound: 'down', minTurns: 0, noShake: true,
+    follow: { id: 'overdrive', p: 0.6, delay: [500, 1100] },
+    plan: c => ({
+      outer: { dir: c.oDir, speed: 4 + Math.random() * 4 },
+      inner: { dir: c.iDir, speed: 3 + Math.random() * 4 }
+    })
+  },
+  twist: {
+    // เฉพาะวงล้อซ้อน: วงในย้อนทิศและพุ่งแรง วงนอกหมุนต่อตามเดิม
+    w: 2, text: '🧬 INNER TWIST! วงในย้อนทิศ!', sound: 'warble', flash: true, dualOnly: true,
+    plan: c => ({ inner: { dir: -c.iDir, speed: Math.max(c.iSpeed, 8) + 10 + Math.random() * 10 } })
+  }
+};
+
 let state = {
   theme: 'neon',
   layerMode: 'single', // 'single' | 'dual'
@@ -66,6 +120,7 @@ let state = {
 
 let outerSlices = [];
 let innerSlices = [];
+let playerMode = false; // true = เปิดจากลิงก์ผู้เล่น: เห็นแค่วงล้อ หมุน/เบรกได้อย่างเดียว
 
 let physics = {
   isSpinning: false,
@@ -81,8 +136,8 @@ let physics = {
   flapAcc: 0,
   lastOuterIndex: -1,
   lastInnerIndex: -1,
-  chaosTriggered: false,
-  chaosTargetTime: 0,
+  chaosEvents: [],   // คิวลูกเล่น Chaos ของรอบนี้ [{t, id}]
+  alertTimer: null,
   brakeUsed: false,
   spinStartTime: 0,
   lastFrameTime: 0,
@@ -95,8 +150,10 @@ let physics = {
 
 // --- 2. INITIALIZATION & STORAGE ---
 window.onload = function () {
-  loadState();
-  applyShareHash();
+  const share = readShareHash();
+  playerMode = !!share && !share.error && share.mode === 'p';
+  loadState(playerMode);
+  if (share) applyShare(share);
   applyThemeUI();
   updateModeButtonsUI();
   switchTab(state.activeTab || 'outer');
@@ -123,7 +180,7 @@ window.onload = function () {
       }
     } else if (e.code === 'Escape' && isModalOpen()) {
       closeWinnerModal(false);
-    } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (e.code === 'KeyF' && !playerMode && !e.ctrlKey && !e.metaKey && !e.altKey) {
       toggleStageMode();
     }
   });
@@ -155,9 +212,9 @@ function isTypingTarget(el) {
   return false;
 }
 
-function loadState() {
+function loadState(skipStorage = false) {
   try {
-    const saved = localStorage.getItem('spinforge_state_v2');
+    const saved = skipStorage ? null : localStorage.getItem('spinforge_state_v2');
     if (saved) {
       const parsed = JSON.parse(saved);
       state = { ...state, ...parsed };
@@ -192,6 +249,7 @@ function saveState() {
   state.autoEliminate = document.getElementById('autoEliminateCheck').checked;
   state.manualBrake = document.getElementById('manualBrakeCheck').checked;
   state.durationLevel = parseInt(document.getElementById('durationSlider').value, 10);
+  if (playerMode) return; // โหมดผู้เล่นไม่เขียนทับข้อมูลในเครื่องของคนที่เปิดลิงก์
   try {
     localStorage.setItem('spinforge_state_v2', JSON.stringify(state));
   } catch (e) {
@@ -275,6 +333,8 @@ function parseAllEntries() {
     benchBtn.classList.add('hidden');
   }
 
+  // โหมดผู้เล่นซ่อนแถบสถานะ ยกเว้น Battle Royale ที่ต้องเห็นจำนวนผู้รอดชีวิต
+  document.getElementById('statusBanner').classList.toggle('hidden', playerMode && state.gameMode !== 'royale');
   const survivorEl = document.getElementById('survivorCounter');
   if (state.gameMode === 'royale') {
     survivorEl.classList.remove('hidden');
@@ -565,39 +625,76 @@ function fromBase64Url(s) {
   return new TextDecoder().decode(bytes);
 }
 
-async function copyShareLink() {
-  const payload = JSON.stringify({ o: state.outerText, i: state.innerText, t: state.theme });
+// mode = 'play'  → ลิงก์ผู้เล่น (เห็นแค่วงล้อ กดหมุน/เบรกได้อย่างเดียว)
+// mode = 'full'  → ลิงก์สิทธิ์เต็ม (แก้ไขได้ทุกอย่างเหมือนเจ้าของ)
+async function copyShareLink(mode = 'play') {
+  const payload = JSON.stringify({
+    o: state.outerText, i: state.innerText, t: state.theme,
+    m: mode === 'full' ? 'f' : 'p',
+    g: state.gameMode, l: state.layerMode, d: state.durationLevel,
+    b: state.manualBrake ? 1 : 0, a: state.autoEliminate ? 1 : 0
+  });
   const link = location.href.split('#')[0] + '#d=' + toBase64Url(payload);
   const ok = await copyText(link);
   if (!ok) {
     showToast('คัดลอกลิงก์ไม่สำเร็จ', true);
   } else if (link.length > 8000) {
     showToast('คัดลอกลิงก์แล้ว (ลิงก์ยาวมาก บางแอปอาจตัดทิ้ง แนะนำส่งออกเป็นไฟล์แทน)');
+  } else if (mode === 'full') {
+    showToast('คัดลอกลิงก์สิทธิ์เต็มแล้ว — คนที่เปิดแก้ไขได้ทุกอย่าง');
   } else {
-    showToast('คัดลอกลิงก์แชร์รายชื่อแล้ว (รวมวงล้อชั้นในและธีม)');
+    showToast('คัดลอกลิงก์ผู้เล่นแล้ว — คนที่เปิดจะเห็นแค่วงล้อ กดหมุน/เบรกได้อย่างเดียว');
   }
 }
 
-function applyShareHash() {
+function readShareHash() {
   const m = location.hash.match(/^#d=([A-Za-z0-9_-]+)$/);
-  if (!m) return;
+  if (!m) return null;
   try {
     const data = JSON.parse(fromBase64Url(m[1]));
-    if (typeof data.o !== 'string' || typeof data.i !== 'string') throw new Error('bad payload');
-    state.outerText = data.o.slice(0, 20000);
-    state.innerText = data.i.slice(0, 20000);
-    if (PALETTES[data.t]) state.theme = data.t;
-    state.eliminatedOuter = [];
-    state.benchedOuter = [];
-    state.presetKey = '';
-    document.getElementById('presetSelect').value = '';
-    document.getElementById('outerTextarea').value = state.outerText;
-    document.getElementById('innerTextarea').value = state.innerText;
+    if (!data || typeof data.o !== 'string' || typeof data.i !== 'string') throw new Error('bad payload');
+    return { data, mode: data.m === 'p' ? 'p' : 'f' }; // ลิงก์เก่าที่ไม่มี m = สิทธิ์เต็ม
+  } catch (e) {
+    return { error: true };
+  }
+}
+
+function applyShare(share) {
+  if (share.error) {
+    showToast('ลิงก์แชร์ไม่ถูกต้อง', true);
+    return;
+  }
+  const d = share.data;
+  state.outerText = d.o.slice(0, 20000);
+  state.innerText = d.i.slice(0, 20000);
+  if (PALETTES[d.t]) state.theme = d.t;
+  if (['normal', 'royale', 'chaos'].includes(d.g)) state.gameMode = d.g;
+  if (['single', 'dual'].includes(d.l)) state.layerMode = d.l;
+  if ([1, 2, 3].includes(d.d)) state.durationLevel = d.d;
+  if (d.b === 0 || d.b === 1) state.manualBrake = d.b === 1;
+  if (d.a === 0 || d.a === 1) state.autoEliminate = d.a === 1;
+  state.eliminatedOuter = [];
+  state.benchedOuter = [];
+  state.presetKey = '';
+
+  document.getElementById('outerTextarea').value = state.outerText;
+  document.getElementById('innerTextarea').value = state.innerText;
+  document.getElementById('autoEliminateCheck').checked = state.autoEliminate;
+  document.getElementById('manualBrakeCheck').checked = state.manualBrake;
+  document.getElementById('durationSlider').value = state.durationLevel;
+  document.getElementById('presetSelect').value = '';
+
+  if (share.mode === 'p') {
+    // ผู้เล่น: ล็อกให้เหลือแค่หมุน/เบรก (คงลิงก์ไว้ในแถบที่อยู่ เพื่อให้รีโหลดแล้วยังเป็นโหมดผู้เล่น)
+    state.activeTab = 'outer';
+    state.history = [];
+    state.spinCounter = 0;
+    state.cardTitle = '';
+    document.body.classList.add('player-mode');
+  } else {
     saveState();
     history.replaceState(null, '', location.href.split('#')[0]);
-    showToast('โหลดรายชื่อจากลิงก์แชร์เรียบร้อยแล้ว');
-  } catch (e) {
-    showToast('ลิงก์แชร์ไม่ถูกต้อง', true);
+    showToast('โหลดรายชื่อและการตั้งค่าจากลิงก์แชร์เรียบร้อยแล้ว');
   }
 }
 
@@ -681,7 +778,7 @@ function updateModeButtonsUI() {
     text.textContent = 'คัดผู้แพ้ออกทีละรอบ จนกว่าจะเหลือผู้รอดชีวิตคนสุดท้าย!';
   } else if (state.gameMode === 'chaos') {
     badge.textContent = 'CHAOS MODE';
-    text.textContent = 'ระวัง! วงล้ออาจแกล้งหยุดแล้วไหลต่อ หรือเร่งความเร็วกลางคัน!';
+    text.textContent = 'ระวัง! ป่วนไม่ซ้ำกันทุกรอบ: ย้อนทิศ เร่ง กระแทก แกล้งหยุดแล้วไหลต่อ!';
   }
 }
 
@@ -736,6 +833,8 @@ function onHubClick() {
 }
 
 function updateHubUI() {
+  const hint = document.getElementById('playerHint');
+  if (hint) hint.textContent = state.manualBrake ? 'แตะปุ่มกลางวงล้อ (หรือกด Space) เพื่อหมุน • แตะอีกครั้งระหว่างหมุนเพื่อเบรก' : 'แตะปุ่มกลางวงล้อ (หรือกด Space) เพื่อหมุน';
   const title = document.getElementById('hubTitle');
   const sub = document.getElementById('hubSub');
   if (physics.isSpinning) {
@@ -749,6 +848,7 @@ function updateHubUI() {
 
 // --- 5.1 STAGE / PRESENTER MODE ---
 function toggleStageMode(force) {
+  if (playerMode) return;
   const on = typeof force === 'boolean' ? force : !document.body.classList.contains('stage-mode');
   document.body.classList.toggle('stage-mode', on);
   if (on) {
@@ -840,7 +940,7 @@ function triggerSpin() {
   const now = performance.now();
   physics.isSpinning = true;
   physics.spinStartTime = now;
-  physics.chaosTriggered = false;
+  physics.chaosEvents = [];
   physics.brakeUsed = false;
   physics.holdGlow = false;
   physics.royaleDone = false;
@@ -860,9 +960,7 @@ function triggerSpin() {
     physics.innerVel = 0;
   }
 
-  if (state.gameMode === 'chaos') {
-    physics.chaosTargetTime = now + (dur === 1 ? 1600 : dur === 2 ? 2800 : 4800);
-  }
+  physics.chaosEvents = state.gameMode === 'chaos' ? planChaosEvents(now, dur) : [];
   updateHubUI();
 }
 
@@ -895,10 +993,82 @@ function brakeSpin() {
   }
 
   physics.brakeUsed = true;
-  physics.chaosTriggered = true; // ยกเลิกลูกเล่น Chaos ที่ยังไม่เกิด
+  physics.chaosEvents = []; // ยกเลิกลูกเล่น Chaos ที่ยังไม่เกิด
   document.getElementById('chaosAlert').classList.add('hidden');
   playBrakeSound();
   showToast('🛑 เบรก!');
+}
+
+function planChaosEvents(now, dur) {
+  if (Math.random() < 0.08) return []; // บางรอบหมุนเรียบๆ ไม่มีป่วนเลย
+  const scale = (DURATION_SEC[dur] || 5) / 5;
+  const ids = Object.keys(CHAOS_EVENTS).filter(id => !CHAOS_EVENTS[id].dualOnly || state.layerMode === 'dual');
+  const total = ids.reduce((sum, id) => sum + CHAOS_EVENTS[id].w, 0);
+  const pick = () => {
+    let r = Math.random() * total;
+    for (const id of ids) {
+      r -= CHAOS_EVENTS[id].w;
+      if (r <= 0) return id;
+    }
+    return ids[0];
+  };
+  const count = 2 + Math.floor(Math.random() * 6); // 2–7 ครั้งต่อรอบ (ชนิดซ้ำกันได้)
+  const list = [];
+  let t = (0.35 + Math.random() * 0.7) * scale;
+  for (let n = 0; n < count && t <= 6 * scale; n++) {
+    list.push({ t: now + t * 1000, id: pick() });
+    t += (0.45 + Math.random() * 1.1) * scale;
+  }
+  return list;
+}
+
+function fireChaosEvent(ev, now) {
+  const def = CHAOS_EVENTS[ev.id];
+  if (!def) return;
+  const dual = state.layerMode === 'dual' && physics.innerSeg;
+  const o = evalSegment(physics.outerSeg, now);
+  const i = dual ? evalSegment(physics.innerSeg, now) : { angle: physics.innerAngle, vel: 0 };
+  const c = {
+    oDir: physics.outerSeg.dir, oSpeed: Math.abs(o.vel),
+    iDir: dual ? physics.innerSeg.dir : -1, iSpeed: Math.abs(i.vel)
+  };
+  const plan = def.plan(c);
+  const minTurns = def.minTurns === undefined ? 1 : def.minTurns;
+
+  if (plan.outer) {
+    physics.outerSeg = makeSegment(normAngle(o.angle), plan.outer.dir, plan.outer.speed, physics.k, now, minTurns);
+    if (plan.outer.dir !== c.oDir) physics.flapperVel = 0.5 * c.oDir; // เข็มสะบัดตามทิศใหม่
+  }
+  if (dual && plan.inner) {
+    physics.innerSeg = makeSegment(normAngle(i.angle), plan.inner.dir, plan.inner.speed, physics.k, now, minTurns);
+  }
+
+  // ลูกเล่นต่อเนื่อง (เช่น CRAWL อาจตามด้วย OVERDRIVE)
+  if (def.follow && Math.random() < def.follow.p) {
+    const [a, b] = def.follow.delay;
+    physics.chaosEvents.push({ t: now + a + Math.random() * (b - a), id: def.follow.id });
+    physics.chaosEvents.sort((x, y) => x.t - y.t);
+  }
+
+  const alertEl = document.getElementById('chaosAlert');
+  alertEl.textContent = def.text;
+  alertEl.classList.remove('hidden');
+  clearTimeout(physics.alertTimer);
+  physics.alertTimer = setTimeout(() => alertEl.classList.add('hidden'), 1800);
+
+  playChaosSound(def.sound);
+  if (!def.noShake) {
+    const container = document.getElementById('appContainer');
+    container.classList.remove('shake-active');
+    void container.offsetWidth;
+    container.classList.add('shake-active');
+  }
+  if (def.flash) {
+    const wrap = document.getElementById('canvasWrapper');
+    wrap.classList.remove('flash-active');
+    void wrap.offsetWidth;
+    wrap.classList.add('flash-active');
+  }
 }
 
 function updatePhysics(now) {
@@ -924,37 +1094,14 @@ function updatePhysics(now) {
 
   if (!physics.isSpinning) return;
 
-  // Chaos Mode Gimmick Trigger
-  if (state.gameMode === 'chaos' && !physics.chaosTriggered && now >= physics.chaosTargetTime) {
-    physics.chaosTriggered = true;
-    const isFakeOut = Math.random() > 0.35;
-    const alertEl = document.getElementById('chaosAlert');
-    alertEl.classList.remove('hidden');
-
-    const curOuter = Math.abs(physics.outerVel);
-    const curInner = Math.abs(physics.innerVel);
-    let vOuter, vInner;
-
-    if (isFakeOut) {
-      alertEl.textContent = '⚡ FAKE-OUT! เกือบหยุดแล้วไหลต่อ!';
-      vOuter = Math.max(curOuter, (0.19 + Math.random() * 0.12) * 60);
-      vInner = 0.22 * 60;
-    } else {
-      alertEl.textContent = '🔥 OVERDRIVE! เร่งสปีดทวีคูณ!';
-      vOuter = curOuter + 0.32 * 60;
-      vInner = curInner + 0.3 * 60;
+  // Chaos Mode: ยิงลูกเล่นตามคิวที่สุ่มไว้ของรอบนี้
+  if (physics.chaosEvents.length) {
+    const seg = physics.outerSeg;
+    if (now >= seg.t0 + seg.tStop * 1000) {
+      physics.chaosEvents = []; // วงล้อกำลังจะหยุดแล้ว ลูกเล่นที่เหลือเป็นอันยกเลิก
+    } else if (now >= physics.chaosEvents[0].t) {
+      fireChaosEvent(physics.chaosEvents.shift(), now);
     }
-
-    physics.outerSeg = makeSegment(physics.outerAngle, 1, vOuter, physics.k, now);
-    if (state.layerMode === 'dual') {
-      physics.innerSeg = makeSegment(physics.innerAngle, -1, vInner, physics.k, now);
-    }
-
-    playChaosSound();
-    const container = document.getElementById('appContainer');
-    container.classList.remove('shake-active');
-    void container.offsetWidth;
-    container.classList.add('shake-active');
   }
 
   const o = evalSegment(physics.outerSeg, now);
@@ -973,7 +1120,7 @@ function updatePhysics(now) {
   if (currentOuter && currentOuter.index !== physics.lastOuterIndex) {
     physics.lastOuterIndex = currentOuter.index;
     const speedRatio = Math.min(1, Math.abs(physics.outerVel) / 27);
-    physics.flapperVel = -0.25 - speedRatio * 0.35;
+    physics.flapperVel = -(Math.sign(physics.outerVel) || 1) * (0.25 + speedRatio * 0.35);
     playTickSound(speedRatio);
     updateLivePointerText();
   }
@@ -991,6 +1138,8 @@ function updatePhysics(now) {
     physics.isSpinning = false;
     physics.outerVel = 0;
     physics.innerVel = 0;
+    physics.chaosEvents = [];
+    clearTimeout(physics.alertTimer);
     document.getElementById('chaosAlert').classList.add('hidden');
     updateHubUI();
     onSpinComplete();

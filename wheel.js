@@ -3,6 +3,7 @@ const canvas = document.getElementById('wheelCanvas');
 const ctx = canvas.getContext('2d');
 let particles = [];
 
+let wheelScale = 1; // ปรับขนาดตัวอักษรตามขนาดวงล้อ (มือถือ/แท็บเล็ต/จอใหญ่)
 const THEME_GLOW = { neon: '#38bdf8', vinyl: '#f59e0b', radar: '#10b981' };
 
 function setupCanvasResize() {
@@ -62,7 +63,7 @@ function drawWheelLayer(slices, radius, innerHoleRadius, rotationAngle, isInnerL
       ? radius * 0.5
       : (state.layerMode === 'dual' ? radius * 0.46 - 24 : radius * 0.72 - 28);
     const arcLen = slice.arcAngle * textRadius;
-    const baseFont = isInnerLayer ? 12 : (slices.length > 16 ? 11 : 15);
+    const baseFont = (isInnerLayer ? 12 : (slices.length > 16 ? 11 : 15)) * wheelScale;
     let fontSize = Math.min(baseFont, arcLen * 0.7);
 
     if (fontSize >= 7 && availLen > 20) {
@@ -76,7 +77,7 @@ function drawWheelLayer(slices, radius, innerHoleRadius, rotationAngle, isInnerL
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const minFont = isInnerLayer ? 8 : 9;
+      const minFont = Math.max(7, (isInnerLayer ? 8 : 9) * Math.min(1, wheelScale));
       let text = slice.label;
       ctx.font = `700 ${fontSize}px 'Anuphan', sans-serif`;
       while (fontSize > minFont && ctx.measureText(text).width > availLen) {
@@ -129,7 +130,8 @@ function drawStage(width, height) {
   ctx.clearRect(0, 0, width, height);
   const cx = width / 2;
   const cy = height / 2;
-  const maxRadius = Math.min(cx, cy) - 24;
+  const maxRadius = Math.min(cx, cy) - Math.max(14, Math.min(24, Math.min(cx, cy) * 0.1));
+  wheelScale = Math.max(0.65, Math.min(1.35, maxRadius / 236));
 
   ctx.save();
   ctx.translate(cx, cy);

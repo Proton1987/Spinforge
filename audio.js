@@ -53,16 +53,26 @@ function playTickSound(speedRatio = 1, pitch = 1, vol = 1) {
   } catch (e) {}
 }
 
-function playChaosSound() {
+function playChaosSound(kind = 'up') {
   if (state.muted) return;
   try {
     initAudio();
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(780, now + 0.35);
+    osc.type = kind === 'warble' ? 'square' : 'sawtooth';
+    if (kind === 'down') {
+      osc.frequency.setValueAtTime(780, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.35);
+    } else if (kind === 'warble') {
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.linearRampToValueAtTime(700, now + 0.1);
+      osc.frequency.linearRampToValueAtTime(260, now + 0.2);
+      osc.frequency.linearRampToValueAtTime(640, now + 0.3);
+    } else {
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.35);
+    }
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     osc.connect(gain);

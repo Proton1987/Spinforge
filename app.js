@@ -44,6 +44,8 @@ const DURATION_SEC = { 1: 3, 2: 5, 3: 9 }; // เร็ว / ปกติ / ล�
 const BRAKE_MIN_SPEED = 8;                  // ต่ำกว่านี้เบรกไม่ได้ (ใกล้หยุดเองอยู่แล้ว)
 const BRAKE_TIME = 1.5;                     // เวลาเบรกโดยประมาณ (วินาที)
 const MAX_IMPORT_LINES = 500;
+const ANNOUNCE_DELAY_MIN = 1500;            // ดีเลย์ลุ้นก่อนประกาศผู้ชนะ (มิลลิวินาที) สุ่มระหว่าง MIN–MAX
+const ANNOUNCE_DELAY_MAX = 2300;
 
 // ลูกเล่นโหมด Chaos: แต่ละรอบสุ่มจำนวน ชนิด และจังหวะใหม่ (ซ้ำชนิดเดิมได้ / บางรอบอาจเหมือนรอบก่อนโดยบังเอิญ)
 // plan(c) คืนค่า { outer, inner } = { dir, speed(rad/s) } ถ้าไม่ใส่ฝั่งไหน = ปล่อยฝั่งนั้นหมุนต่อตามเดิม
@@ -145,6 +147,7 @@ let physics = {
   glow: 0,
   holdGlow: false,
   royaleDone: false,
+  announcing: false, // กำลังลุ้นก่อนประกาศผล
   lastResult: null
 };
 
@@ -153,6 +156,7 @@ window.onload = function () {
   const share = readShareHash();
   playerMode = !!share && !share.error && share.mode === 'p';
   loadState(playerMode);
+  setupPresetSelect();
   if (share) applyShare(share);
   applyThemeUI();
   updateModeButtonsUI();
@@ -196,6 +200,13 @@ window.onload = function () {
     }
   });
 };
+
+// ให้เลือกชุดเดิมซ้ำได้: ตอนเปิดรายการจะล้างตัวที่เลือกไว้ชั่วคราว แล้วคืนค่าเมื่อปิด
+function setupPresetSelect() {
+  const sel = document.getElementById('presetSelect');
+  sel.addEventListener('focus', () => { sel.selectedIndex = -1; });
+  sel.addEventListener('blur', () => { sel.value = state.presetKey || ''; });
+}
 
 function isModalOpen() {
   return !document.getElementById('winnerModal').classList.contains('hidden');
@@ -723,7 +734,7 @@ function applyThemeUI() {
 }
 
 function setWheelLayerMode(mode) {
-  if (physics.isSpinning) return;
+  if (physics.isSpinning || physics.announcing) return;
   state.layerMode = mode;
   saveState();
   updateModeButtonsUI();
@@ -734,7 +745,7 @@ function setWheelLayerMode(mode) {
 }
 
 function setGameMode(mode) {
-  if (physics.isSpinning) return;
+  if (physics.isSpinning || physics.announcing) return;
   state.gameMode = mode;
   saveState();
   updateModeButtonsUI();
@@ -840,6 +851,9 @@ function updateHubUI() {
   if (physics.isSpinning) {
     title.textContent = state.manualBrake ? 'BRAKE' : '...';
     sub.textContent = state.manualBrake ? 'เบรก' : 'กำลังหมุน';
+  } else if (physics.announcing) {
+    title.textContent = '...';
+    sub.textContent = 'ลุ้น!';
   } else {
     title.textContent = 'SPIN';
     sub.textContent = 'หมุนเลย';
@@ -925,7 +939,7 @@ function evalSegment(seg, nowMs) {
 }
 
 function triggerSpin() {
-  if (physics.isSpinning) return;
+  if (physics.isSpinning || physics.announcing) return;
   if (outerSlices.length < 2) {
     showToast('กรุณาใส่รายการอย่างน้อย 2 ช่องก่อนหมุนครับ', true);
     return;
@@ -1167,11 +1181,31 @@ function setModalButtons(opts) {
   document.getElementById('modalNextBtn').textContent = opts.nextLabel || '🔄 หมุนรอบต่อไป';
 }
 
+// วงล้อหยุดแล้ว: หน่วงลุ้นสักครู่ (ช่องผู้ชนะเรืองแสง + กลองรัว) แล้วค่อยประกาศผล
 function onSpinComplete() {
   const winnerOuter = getSliceAtPointer(outerSlices, physics.outerAngle);
   const winnerInner = state.layerMode === 'dual' ? getSliceAtPointer(innerSlices, physics.innerAngle) : null;
   if (!winnerOuter) return;
 
+  const delay = ANNOUNCE_DELAY_MIN + Math.random() * (ANNOUNCE_DELAY_MAX - ANNOUNCE_DELAY_MIN);
+  physics.announcing = true;
+  physics.holdGlow = true;
+  updateHubUI();
+  playDrumroll(delay / 1000);
+
+  const alertEl = document.getElementById('chaosAlert');
+  alertEl.textContent = '🥁 กำลังประกาศผล...';
+  alertEl.classList.remove('hidden');
+
+  setTimeout(() => {
+    physics.announcing = false;
+    alertEl.classList.add('hidden');
+    updateHubUI();
+    revealResult(winnerOuter, winnerInner);
+  }, delay);
+}
+
+function revealResult(winnerOuter, winnerInner) {
   // ชื่อที่ "พักรอบเดียว" ได้ผ่านรอบนี้แล้ว ให้กลับเข้าวงล้อ
   const hadBench = state.benchedOuter.length > 0;
   if (hadBench) state.benchedOuter = [];

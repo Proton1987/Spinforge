@@ -82,6 +82,34 @@ function playChaosSound(kind = 'up') {
   } catch (e) {}
 }
 
+// กลองรัวแบบเร่งจังหวะขึ้นเรื่อยๆ ระหว่างลุ้นก่อนประกาศผล
+function playDrumroll(seconds = 1.8) {
+  if (state.muted) return;
+  try {
+    initAudio();
+    const t0 = audioCtx.currentTime;
+    let t = 0;
+    let gap = 0.12;
+    while (t < seconds) {
+      const when = t0 + t;
+      const progress = t / seconds;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210 + progress * 90, when);
+      osc.frequency.exponentialRampToValueAtTime(80, when + 0.06);
+      gain.gain.setValueAtTime(0.05 + progress * 0.1, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when + 0.07);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(when);
+      osc.stop(when + 0.08);
+      t += gap;
+      gap = Math.max(0.04, gap * 0.92);
+    }
+  } catch (e) {}
+}
+
 function playBrakeSound() {
   if (state.muted) return;
   try {
